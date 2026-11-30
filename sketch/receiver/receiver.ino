@@ -21,14 +21,14 @@ volatile bool newPacket = false;
 int16_t lastRssi = 0;
 int8_t  lastSnr  = 0;
 
-const char* WIFI_SSID     = "your-ssid";
-const char* WIFI_PASSWORD = "your-password";
+const char* WIFI_SSID     = "guiwifi";
+const char* WIFI_PASSWORD = "gui050704";
 
-const char*    MQTT_SERVER = "192.168.1.10";   // Coloque o IPv4 do seu PC aqui
-const uint16_t MQTT_PORT   = 1883;
-const char*    MQTT_USER   = NULL;             // Mosquitto local sem autenticação
-const char*    MQTT_PASS   = NULL;
-const char*    MQTT_ID     = "waste-receiver-01";
+const char* MQTT_SERVER = "10.94.74.140";
+const uint16_t MQTT_PORT = 1883;
+const char* MQTT_USER = "arthur";
+const char* MQTT_PASS = "Arthur1@";
+const char* MQTT_ID = "waste-receiver-01";
 
 const char* TOPIC_EVENT     = "waste/bin1/event";
 const char* TOPIC_TELEMETRY = "waste/bin1/telemetry";
@@ -143,7 +143,7 @@ void publishPacket() {
   char json[160];
 
   if (strncmp(rxPacket, "WASTE:", 6) == 0) {
-    const char* wasteType = rxPacket + 6;      // "WET" or "DRY"
+    const char* wasteType = rxPacket + 6; // "WET" or "DRY"
     snprintf(json, sizeof(json),
              "{\"type\":\"%s\",\"rssi\":%d,\"snr\":%d,\"uptime_ms\":%lu}",
              wasteType, lastRssi, lastSnr, millis());
@@ -165,9 +165,7 @@ void publishPacket() {
       if (mqttClient.connected()) mqttClient.publish(TOPIC_TELEMETRY, json);
     }
   }
-  else {
-    Serial.printf("Ignoring unknown packet: %s\r\n", rxPacket);
-  }
+  else Serial.printf("Ignoring unknown packet: %s\r\n", rxPacket);
 }
 
 void setup() {

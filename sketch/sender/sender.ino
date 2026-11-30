@@ -21,7 +21,7 @@ static RadioEvents_t radioEvents;
 
 #define MOTOR_CONVEYOR_A  5
 #define MOTOR_CONVEYOR_B  6
-#define ENCODER_C1 14
+#define ENCODER_C1 18
 #define ENCODER_C2 16
 #define MOISTURE_PIN      7   // YL-83 rain/moisture sensor
 #define SERVO_PIN         10
@@ -38,8 +38,8 @@ DHT dht(TEMP_SENSOR_PIN, DHTTYPE);
 Servo binServo;
 
 byte Encoder_C1Last;
-int duracao = 0;
-bool Direcao = false;
+int pulses = 0;
+bool direction = false;
 bool alreadySent        = false;
 int conveyorSpeed       = 200; // Velocidade inicial PWM (0 a 255)
 bool isRunning          = false;
@@ -47,24 +47,19 @@ unsigned long lastTick  = 0;
 unsigned long activeMs  = 0;
 unsigned long lastStat  = 0;
 
-void calculapulso() {
+void updatePulses() {
   int Lstate = digitalRead(ENCODER_C1);
-  if ((Encoder_C1Last == LOW) && Lstate == HIGH)
-  {
+  if ((Encoder_C1Last == LOW) && Lstate == HIGH) {
     int val = digitalRead(ENCODER_C2);
-    if (val == LOW && Direcao)
-    {
-      Direcao = false; //Reverse
-    }
-    else if (val == HIGH && !Direcao)
-    {
-      Direcao = true;  //Forward
-    }
+    if (val == LOW && direction)
+      direction = false;
+    else if (val == HIGH && !direction)
+      direction = true;
   }
   Encoder_C1Last = Lstate;
 
-  if (!Direcao)  duracao++;
-  else  duracao--;
+  if (!direction)  pulses++;
+  else  pulses--;
 }
 
 void stopConveyor() {
@@ -125,7 +120,7 @@ void sendTelemetry() {
   if (isnan(temp)) temp = 0.0;
 
   int rawMoisture = analogRead(MOISTURE_PIN);
-  // Converte leitura analógica (4095 seco -> 0 molhado) para 0-100%
+  
   int humidityPct = constrain(map(rawMoisture, 4095, 1000, 0, 100), 0, 100);
 
   int estRpm = isRunning ? map(conveyorSpeed, 0, 255, 0, MAX_MOTOR_RPM) : 0;
@@ -133,7 +128,7 @@ void sendTelemetry() {
 
   char statMsg[BUFFER_SIZE];
   snprintf(statMsg, sizeof(statMsg), "STAT:%.1f,%d,%d,%lu,%d",
-           temp, humidityPct, estRpm, uptimeSec, conveyorSpeed);
+           temp, humidityPct, estRpm, uptimeSec, conveyorSpeed, pulses);
   sendLora(statMsg);
 }
 
@@ -146,7 +141,7 @@ void setup() {
   pinMode(PROXIMITY_SENSOR, INPUT);
 
   pinMode(ENCODER_C2, INPUT);
-  attachInterrupt(0, calculapulso, CHANGE);
+  attachInterrupt(0, updatePulses, CHANGE);
 
   dht.begin();
   binServo.attach(SERVO_PIN);
