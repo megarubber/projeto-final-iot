@@ -19,8 +19,8 @@ volatile bool newPacket = false;
 int16_t lastRssi = 0;
 int8_t  lastSnr  = 0;
 
-const char* WIFI_SSID     = "Jonas";
-const char* WIFI_PASSWORD = "12345678";
+const char* WIFI_SSID     = "guiwifi";
+const char* WIFI_PASSWORD = "gui050704";
 
 const char*    MQTT_SERVER = "broker.hivemq.com"; // IP Pi local: "172.21.216.159"   Server online: "broker.hivemq.com"
 const uint16_t MQTT_PORT   = 1883;
@@ -63,17 +63,7 @@ void setupLoRa() {
   Radio.SetRxConfig(MODEM_LORA, LORA_BANDWIDTH, LORA_SPREADING_FACTOR,
                     LORA_CODINGRATE, 0, LORA_PREAMBLE_LENGTH,
                     LORA_SYMBOL_TIMEOUT, LORA_FIX_LENGTH_PAYLOAD_ON,
-                    0, true, 0, 0, LORA_#include <WiFi.h>
-#include <PubSubClient.h>
-#include <LoRaWan_APP.h>
-
-#define RF_FREQUENCY                915000000
-#define LORA_BANDWIDTH              0
-#define LORA_SPREADING_FACTOR       7
-#define LORA_CODINGRATE             1
-#define LORA_PREAMBLE_LENGTH        8
-#define LORA_SYMBOL_TIMEOUT         0
-…}IQ_INVERSION_ON, true);
+                    0, true, 0, 0, LORA_IQ_INVERSION_ON, true);
 }
 
 void setupWiFi() {
@@ -107,17 +97,7 @@ bool connectMqtt() {
                                TOPIC_STATUS, 0, true, "offline");
   if (ok) {
     Serial.println("MQTT connected");
-    mqttClient.publish(TOPIC_STATUS, "on#include <WiFi.h>
-#include <PubSubClient.h>
-#include <LoRaWan_APP.h>
-
-#define RF_FREQUENCY                915000000
-#define LORA_BANDWIDTH              0
-#define LORA_SPREADING_FACTOR       7
-#define LORA_CODINGRATE             1
-#define LORA_PREAMBLE_LENGTH        8
-#define LORA_SYMBOL_TIMEOUT         0
-…}line", true);
+    mqttClient.publish(TOPIC_STATUS, "online", true);
     mqttClient.subscribe(TOPIC_SPEED);
   } else {
     Serial.printf("MQTT failed, rc=%d\r\n", mqttClient.state());

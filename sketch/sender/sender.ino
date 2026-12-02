@@ -26,7 +26,7 @@ static RadioEvents_t radioEvents;
 #define IR_SENSOR_PIN     4    // OUT do IR-08H
 #define MOTOR_CONVEYOR_A  5
 #define MOTOR_CONVEYOR_B  6
-#define SERVO_PIN         33   // pino com saída, sinal do MG996R
+#define SERVO_PIN         47   // pino com saída, sinal do MG996R
 
 // ---------------- Parâmetros ----------------
 const int moistureThreshold = 3000; // abaixo disso = úmido (calibre com o Serial)
@@ -128,7 +128,7 @@ void sendTelemetry() {
   unsigned long uptimeSec = activeMs / 1000;
 
   char statMsg[BUFFER_SIZE];
-  snprintf(statMsg, sizeof(statMsg), "STAT:%d,%d,%lu,%d,%d",
+  snprintf(statMsg, sizeof(statMsg), "WASTE:%d,%d,%lu,%d,%d",
            humidityPct, estRpm, uptimeSec, conveyorSpeed, pulses);
   sendLora(statMsg);
 }
@@ -213,10 +213,14 @@ void loop() {
           Serial.println("Wet waste");
           binServo.write(openBinAngle);
           snprintf(pendingMsg, BUFFER_SIZE, "WASTE:WET");
+          delay(2500);
+          binServo.write(openBinAngle/2);
         } else {
           Serial.println("Dry waste");
           binServo.write(closedBinAngle);
           snprintf(pendingMsg, BUFFER_SIZE, "WASTE:DRY");
+          delay(2500);
+          binServo.write(openBinAngle/2);
         }
 
         delay(600); // dá tempo do servo chegar antes de empurrar o resíduo
