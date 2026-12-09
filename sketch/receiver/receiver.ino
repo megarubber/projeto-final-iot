@@ -19,21 +19,29 @@ volatile bool newPacket = false;
 int16_t lastRssi = 0;
 int8_t  lastSnr  = 0;
 
-const char* WIFI_SSID     = "your-ssid";
-const char* WIFI_PASSWORD = "your-password";
+const char* WIFI_SSID     = "guiwifi";
+const char* WIFI_PASSWORD = "gui050704";
 
-const char*    MQTT_SERVER = "192.168.1.10";   // Mosquitto host
+const char*    MQTT_SERVER = "broker.hivemq.com"; // IP Pi local: "172.21.216.159"   Server online: "broker.hivemq.com"
 const uint16_t MQTT_PORT   = 1883;
-const char*    MQTT_USER   = "esp32";
-const char*    MQTT_PASS   = "mqtt-password";
 const char*    MQTT_ID     = "waste-receiver-01";
 
-const char* TOPIC_EVENT  = "waste/bin1/event";
-const char* TOPIC_STATUS = "waste/bin1/receiver/status";
+const char* TOPIC_EVENT  = "unifesp/argagu/waste/bin1/event";
+const char* TOPIC_STATUS = "unifesp/argagu/waste/bin1/receiver/status";
+const char* TOPIC_SPEED  = "unifesp/argagu/waste/bin1/cmd/speed";
 
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 unsigned long lastReconnectAttempt = 0;
+
+void mqttCallback(char* topic, byte* payload, unsigned int length) {
+  String msg;
+  for (unsigned int i = 0; i < length; i++) {
+    msg += (char)payload[i];
+  }
+  Serial.printf("Comando recebido [%s]: %s\r\n", topic, msg.c_str());
+  int pwmValue = msg.toInt();
+}
 
 void onRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
   if (size >= BUFFER_SIZE) size = BUFFER_SIZE - 1;
@@ -82,12 +90,15 @@ void setupWiFi() {
 bool connectMqtt() {
   if (WiFi.status() != WL_CONNECTED) return false;
 
+  String clientId = String(MQTT_ID) + "-" + String(random(0xffff), HEX);
+
   // Last Will: broker publishes "offline" if the receiver drops
-  bool ok = mqttClient.connect(MQTT_ID, MQTT_USER, MQTT_PASS,
+  bool ok = mqttClient.connect(clientId.c_str(), nullptr, nullptr,
                                TOPIC_STATUS, 0, true, "offline");
   if (ok) {
     Serial.println("MQTT connected");
     mqttClient.publish(TOPIC_STATUS, "online", true);
+    mqttClient.subscribe(TOPIC_SPEED);
   } else {
     Serial.printf("MQTT failed, rc=%d\r\n", mqttClient.state());
   }
@@ -112,14 +123,20 @@ void publishPacket() {
     return;
   }
 
-  const char* wasteType = rxPacket + 6;      // "WET" or "DRY"
+  const char* rawType = rxPacket + 6;      // "WET" or "DRY"
+  const char* tipo = rawType;
+  if (strcmp(rawType, "WET") == 0) {
+    tipo = "umido";
+  } else if (strcmp(rawType, "DRY") == 0) {
+    tipo = "seco";
+  }
 
   char json[128];
   snprintf(json, sizeof(json),
-           "{\"type\":\"%s\",\"rssi\":%d,\"snr\":%d,\"uptime_ms\":%lu}",
-           wasteType, lastRssi, lastSnr, millis());
+           "{\"tipo\":\"%s\",\"rssi\":%d,\"snr\":%d,\"uptime_ms\":%lu}",
+           tipo, lastRssi, lastSnr, millis());
 
-  Serial.printf("Packet: %s | RSSI %d | SNR %d\r\n", rxPacket, lastRssi, lastSnr);
+  Serial.printf("Packet: %s -> %s | RSSI %d | SNR %d\r\n", rxPacket, json, lastRssi, lastSnr);
 
   if (mqttClient.connected()) {
     mqttClient.publish(TOPIC_EVENT, json);
@@ -130,8 +147,10 @@ void publishPacket() {
 
 void setup() {
   Serial.begin(115200);
+  randomSeed(analogRead(0));
   setupWiFi();
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
+  mqttClient.setCallback(mqttCallback);
   mqttClient.setSocketTimeout(2);
   setupLoRa();
 }
