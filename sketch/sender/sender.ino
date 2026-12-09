@@ -1,5 +1,12 @@
 #include <ESP32Servo.h>
 #include <LoRaWan_APP.h>
+#include <WiFi.h>
+#include <ArduinoOTA.h>
+
+// ---------------- Wi-Fi & OTA ----------------
+const char* WIFI_SSID     = "Jonas";
+const char* WIFI_PASSWORD = "12345678";
+bool otaMode = false;
 
 // ---------------- LoRa ----------------
 #define RF_FREQUENCY                915000000
@@ -19,22 +26,22 @@ bool loraIdle = true;
 static RadioEvents_t radioEvents;
 
 // ---------------- Pinos (Heltec V3) ----------------
-// Evitar: GPIO 8-14 (rádio LoRa), 17/18 (OLED), 19/20 (USB), 0 (PRG)
+#define PRG_BUTTON_PIN    0    // Botão PRG da placa Heltec
 #define MOISTURE_PIN      1    // AO do YL-83 (ADC1)
 #define ENCODER_C1        2
 #define ENCODER_C2        3
 #define IR_SENSOR_PIN     4    // OUT do IR-08H
 #define MOTOR_CONVEYOR_A  5
 #define MOTOR_CONVEYOR_B  6
-#define SERVO_PIN         47   // pino com saída, sinal do MG996R
+#define SERVO_PIN         47   // sinal do MG996R
 
 // ---------------- Parâmetros ----------------
-const int moistureThreshold = 3000; // abaixo disso = úmido (calibre com o Serial)
+const int moistureThreshold = 3000;
 const int openBinAngle      = 180;
 const int closedBinAngle    = 0;
 const int MAX_MOTOR_RPM     = 120;
-const unsigned long settleMs = 300;   // objeto assenta antes da leitura
-const unsigned long pushMs   = 2000;  // motor ligado após classificar
+const unsigned long settleMs = 300;
+const unsigned long pushMs   = 2000;
 
 Servo binServo;
 
@@ -43,16 +50,16 @@ volatile byte encoderC1Last = 0;
 volatile int pulses = 0;
 volatile bool direction = false;
 
-int conveyorSpeed = 200;        // PWM 0-255 (pode ser alterado por "SPD:" via LoRa)
+int conveyorSpeed = 200;
 bool isRunning = false;
-bool armed = true;              // só classifica de novo depois que o IR liberar
+bool armed = true;
 unsigned long lastTick = 0, activeMs = 0, lastStat = 0;
 
 enum State { RUNNING, SETTLING, PUSHING };
 State state = RUNNING;
 unsigned long stateStart = 0;
 
-char pendingMsg[BUFFER_SIZE] = ""; // mensagem LoRa aguardando rádio livre
+char pendingMsg[BUFFER_SIZE] = "";
 
 // ---------------- Encoder ----------------
 void IRAM_ATTR updatePulses() {
@@ -81,11 +88,52 @@ void conveyorForward() {
   isRunning = (conveyorSpeed > 0);
 }
 
+// ---------------- Modo OTA sob demanda ----------------
+void enterOtaMode() {
+  if (otaMode) return;
+  otaMode = true;
+
+  stopConveyor(); // Para a esteira por segurança
+  Radio.Sleep();  // Desliga o rádio LoRa
+  detachInterrupt(digitalPinToInterrupt(ENCODER_C1)); // Evita interrupções durante escrita na Flash
+
+  Serial.println("\n[OTA] Entrando em modo de atualizacao...");
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+
+  while (WiFi.status() != WL_CONNECTED) {
+    delay(500);
+    Serial.print(".");
+  }
+
+  Serial.print("\n[OTA] Wi-Fi conectado! IP: ");
+  Serial.println(WiFi.localIP());
+
+  ArduinoOTA.setHostname("waste-sender-01");
+  ArduinoOTA.setPassword("unifesp123");
+
+  ArduinoOTA.onStart([]() {
+    Serial.println("[OTA] Gravando novo firmware no Sender...");
+  });
+  ArduinoOTA.onEnd([]() {
+    Serial.println("\n[OTA] Atualizacao concluida! Reiniciando esteira...");
+  });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    Serial.printf("[OTA] Progresso: %u%%\r", (progress / (total / 100)));
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("\n[OTA] Erro [%u]\n", error);
+  });
+
+  ArduinoOTA.begin();
+  Serial.println("[OTA] Pronto! Selecione 'waste-sender-01' na Arduino IDE.");
+}
+
 // ---------------- LoRa callbacks ----------------
 void onTxDone() {
   Serial.println("TX done");
   loraIdle = true;
-  Radio.Rx(300); // janela para receber comando de velocidade
+  Radio.Rx(300);
 }
 
 void onTxTimeout() {
@@ -101,7 +149,11 @@ void onRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
 
   if (strncmp(rxPacket, "SPD:", 4) == 0) {
     conveyorSpeed = constrain(atoi(rxPacket + 4), 0, 255);
+    if (isRunning) conveyorForward();
     Serial.printf("Nova velocidade PWM: %d\r\n", conveyorSpeed);
+  } else if (strncmp(rxPacket, "OTA:1", 5) == 0) {
+    enterOtaMode();
+    return;
   }
 
   Radio.Sleep();
@@ -114,7 +166,7 @@ void onRxTimeout() {
 }
 
 void sendLora(const char* msg) {
-  if (!loraIdle) return;
+  if (!loraIdle || otaMode) return;
   snprintf(txPacket, BUFFER_SIZE, "%s", msg);
   Serial.printf("Sending: %s\r\n", txPacket);
   Radio.Send((uint8_t *)txPacket, strlen(txPacket));
@@ -137,6 +189,7 @@ void sendTelemetry() {
 void setup() {
   Serial.begin(115200);
 
+  pinMode(PRG_BUTTON_PIN, INPUT_PULLUP);
   pinMode(MOTOR_CONVEYOR_A, OUTPUT);
   pinMode(MOTOR_CONVEYOR_B, OUTPUT);
   pinMode(MOISTURE_PIN, INPUT);
@@ -147,7 +200,7 @@ void setup() {
 
   binServo.setPeriodHertz(50);
   binServo.attach(SERVO_PIN, 500, 2500);
-  binServo.write(closedBinAngle);   // posição original
+  binServo.write(closedBinAngle);
   delay(1000);
 
   Mcu.begin(HELTEC_BOARD, SLOW_CLK_TPYE);
@@ -173,29 +226,50 @@ void setup() {
 
 // ---------------- Loop ----------------
 void loop() {
+  // Se estiver em modo OTA, dedica o ESP32 exclusivamente à gravação Wi-Fi
+  if (otaMode) {
+    ArduinoOTA.handle();
+    return;
+  }
+
+  // Ativa modo OTA se segurar o botão PRG (GPIO 0) ou digitar "OTA" no Serial
+  if (digitalRead(PRG_BUTTON_PIN) == LOW) {
+    delay(50);
+    if (digitalRead(PRG_BUTTON_PIN) == LOW) {
+      enterOtaMode();
+      return;
+    }
+  }
+  if (Serial.available()) {
+    String cmd = Serial.readStringUntil('\n');
+    cmd.trim();
+    if (cmd == "OTA") {
+      enterOtaMode();
+      return;
+    }
+  }
+
   Radio.IrqProcess();
 
   unsigned long now = millis();
   if (isRunning) activeMs += (now - lastTick);
   lastTick = now;
 
-  // Reenvia mensagem de resíduo pendente
   if (pendingMsg[0] != '\0' && loraIdle) {
     sendLora(pendingMsg);
     pendingMsg[0] = '\0';
   }
 
-  // Telemetria a cada 2 s
   if (now - lastStat >= 2000 && loraIdle) {
     lastStat = now;
     sendTelemetry();
   }
 
-  bool detected = (digitalRead(IR_SENSOR_PIN) == LOW); // LOW = objeto
+  bool detected = (digitalRead(IR_SENSOR_PIN) == LOW);
 
   switch (state) {
     case RUNNING:
-      if (!detected) armed = true;      // IR liberou, pode classificar de novo
+      if (!detected) armed = true;
       if (detected && armed) {
         stopConveyor();
         Serial.println("Objeto detectado: esteira parada");
@@ -223,9 +297,9 @@ void loop() {
           binServo.write(openBinAngle/2);
         }
 
-        delay(600); // dá tempo do servo chegar antes de empurrar o resíduo
+        delay(600);
 
-        conveyorForward();              // liga o motor por 2 s
+        conveyorForward();
         Serial.println("Motor ligado por 2 s");
         stateStart = millis();
         armed = false;
@@ -236,7 +310,7 @@ void loop() {
     case PUSHING:
       if (now - stateStart >= pushMs) {
         Serial.println("Fim do empurrão: aguardando próximo resíduo");
-        state = RUNNING;                // esteira continua rodando
+        state = RUNNING;
       }
       break;
   }
