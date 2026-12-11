@@ -1,8 +1,10 @@
 #include <WiFi.h>
 #include <PubSubClient.h>
 #include <LoRaWan_APP.h>
+#include <ArduinoOTA.h>
 
 #define RF_FREQUENCY                915000000
+#define TX_OUTPUT_POWER             5
 #define LORA_BANDWIDTH              0
 #define LORA_SPREADING_FACTOR       7
 #define LORA_CODINGRATE             1
@@ -10,7 +12,7 @@
 #define LORA_SYMBOL_TIMEOUT         0
 #define LORA_FIX_LENGTH_PAYLOAD_ON  false
 #define LORA_IQ_INVERSION_ON        false
-#define BUFFER_SIZE                 30
+#define BUFFER_SIZE                 64
 
 static RadioEvents_t radioEvents;
 char rxPacket[BUFFER_SIZE];
@@ -19,28 +21,74 @@ volatile bool newPacket = false;
 int16_t lastRssi = 0;
 int8_t  lastSnr  = 0;
 
-const char* WIFI_SSID     = "guiwifi";
-const char* WIFI_PASSWORD = "gui050704";
+const char* WIFI_SSID     = "Jonas";
+const char* WIFI_PASSWORD = "12345678";
 
-const char*    MQTT_SERVER = "broker.hivemq.com"; // IP Pi local: "172.21.216.159"   Server online: "broker.hivemq.com"
+const char*    MQTT_SERVER = "broker.hivemq.com"; // IP Pi local: "172.21.216.159"
 const uint16_t MQTT_PORT   = 1883;
 const char*    MQTT_ID     = "waste-receiver-01";
 
-const char* TOPIC_EVENT  = "unifesp/argagu/waste/bin1/event";
-const char* TOPIC_STATUS = "unifesp/argagu/waste/bin1/receiver/status";
-const char* TOPIC_SPEED  = "unifesp/argagu/waste/bin1/cmd/speed";
+const char* TOPIC_TELEMETRY = "unifesp/argagu/waste/bin1/telemetry";
+const char* TOPIC_EVENT     = "unifesp/argagu/waste/bin1/event";
+const char* TOPIC_STATUS    = "unifesp/argagu/waste/bin1/receiver/status";
+const char* TOPIC_SPEED     = "unifesp/argagu/waste/bin1/cmd/speed";
 
 WiFiClient wifiClient;
 PubSubClient mqttClient(wifiClient);
 unsigned long lastReconnectAttempt = 0;
+bool otaStarted = false;
+int lastMqttPwm = 200;
+
+bool isDigitsOnly(const String& s) {
+  if (s.length() == 0) return false;
+  for (unsigned int i = 0; i < s.length(); i++) {
+    if (!isDigit(s[i])) return false;
+  }
+  return true;
+}
+
+void setupOTA() {
+  ArduinoOTA.setHostname("waste-receiver-01");
+  ArduinoOTA.setPassword("unifesp123"); // Senha para evitar gravação acidental na rede
+
+  ArduinoOTA.onStart([]() {
+    Radio.Sleep(); // Pausa o rádio LoRa durante a escrita na Flash
+    Serial.println("\n[OTA] Iniciando atualizacao de firmware...");
+  });
+  ArduinoOTA.onEnd([]() {
+    Serial.println("\n[OTA] Concluido! Reiniciando...");
+  });
+  ArduinoOTA.onProgress([](unsigned int progress, unsigned int total) {
+    if (total > 0) {
+      Serial.printf("[OTA] Progresso: %u%%\r", (unsigned int)((uint64_t)progress * 100 / total));
+    }
+  });
+  ArduinoOTA.onError([](ota_error_t error) {
+    Serial.printf("\n[OTA] Erro [%u]\n", error);
+    loraIdle = true; // Retoma a recepção LoRa se o OTA falhar
+  });
+
+  ArduinoOTA.begin();
+  otaStarted = true;
+  Serial.println("[OTA] Pronto na rede local (waste-receiver-01)");
+}
 
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   String msg;
+  msg.reserve(length);
   for (unsigned int i = 0; i < length; i++) {
     msg += (char)payload[i];
   }
-  Serial.printf("Comando recebido [%s]: %s\r\n", topic, msg.c_str());
-  int pwmValue = msg.toInt();
+  msg.trim();
+
+  Serial.printf("Comando MQTT recebido [%s]: %s\r\n", topic, msg.c_str());
+
+  if (isDigitsOnly(msg)) {
+    lastMqttPwm = constrain(msg.toInt(), 0, 255);
+    Serial.printf("PWM recebido via MQTT armazenado localmente: %d\r\n", lastMqttPwm);
+  } else {
+    Serial.printf("Payload PWM ignorado (nao numerico): %s\r\n", msg.c_str());
+  }
 }
 
 void onRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
@@ -54,10 +102,17 @@ void onRxDone(uint8_t *payload, uint16_t size, int16_t rssi, int8_t snr) {
   loraIdle = true;
 }
 
+void onRxError(void) {
+  Serial.println("LoRa RX error (CRC invalido)");
+  Radio.Sleep();
+  loraIdle = true;
+}
+
 void setupLoRa() {
   Mcu.begin(HELTEC_BOARD, SLOW_CLK_TPYE);
 
-  radioEvents.RxDone = onRxDone;
+  radioEvents.RxDone  = onRxDone;
+  radioEvents.RxError = onRxError;
   Radio.Init(&radioEvents);
   Radio.SetChannel(RF_FREQUENCY);
   Radio.SetRxConfig(MODEM_LORA, LORA_BANDWIDTH, LORA_SPREADING_FACTOR,
@@ -82,6 +137,7 @@ void setupWiFi() {
   if (WiFi.status() == WL_CONNECTED) {
     Serial.print("\nConnected. IP: ");
     Serial.println(WiFi.localIP());
+    setupOTA();
   } else {
     Serial.println("\nWi-Fi not connected (will keep retrying in background).");
   }
@@ -92,7 +148,6 @@ bool connectMqtt() {
 
   String clientId = String(MQTT_ID) + "-" + String(random(0xffff), HEX);
 
-  // Last Will: broker publishes "offline" if the receiver drops
   bool ok = mqttClient.connect(clientId.c_str(), nullptr, nullptr,
                                TOPIC_STATUS, 0, true, "offline");
   if (ok) {
@@ -118,36 +173,60 @@ void maintainMqtt() {
 }
 
 void publishPacket() {
+  Serial.printf("LoRa RX [%d dBm | SNR %d]: %s\r\n", lastRssi, lastSnr, rxPacket);
+
+  if (!mqttClient.connected()) {
+    Serial.println("MQTT offline, pacote descartado.");
+    return;
+  }
+
   if (strncmp(rxPacket, "WASTE:", 6) != 0) {
     Serial.printf("Ignoring unknown packet: %s\r\n", rxPacket);
     return;
   }
 
-  const char* rawType = rxPacket + 6;      // "WET" or "DRY"
-  const char* tipo = rawType;
-  if (strcmp(rawType, "WET") == 0) {
-    tipo = "umido";
-  } else if (strcmp(rawType, "DRY") == 0) {
-    tipo = "seco";
+  const char* body = rxPacket + 6;
+
+  if (strcmp(body, "WET") == 0 || strcmp(body, "DRY") == 0) {
+    const char* tipo = (strcmp(body, "WET") == 0) ? "umido" : "seco";
+
+    char jsonEvent[128];
+    snprintf(jsonEvent, sizeof(jsonEvent),
+             "{\"tipo\":\"%s\",\"rssi\":%d,\"snr\":%d,\"uptime_ms\":%lu}",
+             tipo, lastRssi, lastSnr, millis());
+
+    if (mqttClient.publish(TOPIC_EVENT, jsonEvent)) {
+      Serial.printf("Evento enviado -> %s\r\n", jsonEvent);
+    } else {
+      Serial.println("Erro ao publicar evento no MQTT!");
+    }
+    return;
   }
 
-  char json[128];
-  snprintf(json, sizeof(json),
-           "{\"tipo\":\"%s\",\"rssi\":%d,\"snr\":%d,\"uptime_ms\":%lu}",
-           tipo, lastRssi, lastSnr, millis());
+  float temp = 0.0f;
+  int umid = 0, rpm = 0, pwm = 0, pulsos = 0;
+  unsigned long tempoAtivo = 0;
 
-  Serial.printf("Packet: %s -> %s | RSSI %d | SNR %d\r\n", rxPacket, json, lastRssi, lastSnr);
+  if (sscanf(body, "%f,%d,%d,%lu,%d,%d", &temp, &umid, &rpm, &tempoAtivo, &pwm, &pulsos) == 6) {
+    char jsonTelem[160];
+    snprintf(jsonTelem, sizeof(jsonTelem),
+             "{\"temperatura\":%.1f,\"umidade\":%d,\"rpm\":%d,\"tempo\":%lu,\"pwm\":%d,\"pulsos\":%d}",
+             temp, umid, rpm, tempoAtivo, pwm, pulsos);
 
-  if (mqttClient.connected()) {
-    mqttClient.publish(TOPIC_EVENT, json);
-  } else {
-    Serial.println("MQTT offline, event lost");
+    if (mqttClient.publish(TOPIC_TELEMETRY, jsonTelem)) {
+      Serial.printf("Telemetria enviada -> %s\r\n", jsonTelem);
+    } else {
+      Serial.println("Erro ao publicar telemetria no MQTT!");
+    }
+    return;
   }
+
+  Serial.printf("Pacote de telemetria malformado: %s\r\n", body);
 }
 
 void setup() {
   Serial.begin(115200);
-  randomSeed(analogRead(0));
+  randomSeed(esp_random());
   setupWiFi();
   mqttClient.setServer(MQTT_SERVER, MQTT_PORT);
   mqttClient.setCallback(mqttCallback);
@@ -156,6 +235,13 @@ void setup() {
 }
 
 void loop() {
+  if (WiFi.status() == WL_CONNECTED && !otaStarted) {
+    setupOTA();
+  }
+  if (otaStarted) {
+    ArduinoOTA.handle(); // Escuta pedidos de atualização via Wi-Fi
+  }
+
   Radio.IrqProcess();
   maintainMqtt();
 
