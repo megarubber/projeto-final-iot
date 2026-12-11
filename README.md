@@ -54,9 +54,26 @@ flowchart LR
 | **Motor DC 6 V + Driver L298N + Encoder** | Movimenta a esteira transportadora e acompanha pulsos/rotação |
 | **Servomotor (MG996R)** | Direciona o resíduo classificado para o compartimento correspondente |
 
+### Mapeamento de Pinos (Heltec WiFi LoRa 32 V3 — Sender / PCI)
+
+Conforme o documento [Mapa_Pinos_Heltec_PCI_IOT.pdf](Projeto_PCI/Mapa_Pinos_Heltec_PCI_IOT.pdf) e o firmware [sender.ino](sketch/sender/sender.ino):
+
+| Constante (`sender.ino`) | GPIO | Pino na PCI / Conector | Função |
+|---|---|---|---|
+| `PRG_BUTTON_PIN` | `GPIO 0` | Botão `PRG` (onboard) | Ativa modo OTA sob demanda (segurar por 2 s) |
+| `DHT_PIN` | `GPIO 1` | `J1.12` ← `J11.2` | DHT11 (`DATA`, pull-up `R7` de 10 kΩ) |
+| `SERVO_PIN` | `GPIO 2` | `J1.13` ← `J6.3` | Servomotor MG996R (`PWM`) |
+| `IR_SENSOR_PIN` | `GPIO 4` | `J1.15` ← `J7.3` | Sensor Infravermelho (`DO`) |
+| `MOTOR_IN1_PIN` | `GPIO 5` | `J1.16` ← `J10.5` | Driver L298N (`IN1`) |
+| `MOTOR_IN2_PIN` | `GPIO 6` | `J1.17` ← `J10.6` | Driver L298N (`IN2`) |
+| `MOISTURE_PIN` | `GPIO 7` | `J1.18` ← `J8.3` | Sensor de Umidade YL-83 (`ADC` / `AO`) |
+| `MOTOR_ENA_PIN` | `GPIO 19` | `J2.18` ← `J10.4` | Driver L298N (`ENA` / `PWM`) |
+| `ENCODER_C1` | `GPIO 47` | `J2.13` ← `J9.3` | Encoder — canal A |
+| `ENCODER_C2` | `GPIO 48` | `J2.14` ← `J9.4` | Encoder — canal B |
+
 ### Estrutura Mecânica (Impressão 3D) e PCI
 - **Impressão 3D (`Arquivos Esteira/`):** modelagem completa da esteira, de todas as engrenagens necessárias ao tracionamento e do encapsulamento do circuito eletrônico (arquivos `.blend` e `.stl`).
-- **Placa de Circuito Impresso (`Projeto_PCI/`):** protótipo desenvolvido no KiCad para concentrar os soquetes da placa Heltec V3, alimentação externa e conectores de sensores e atuadores.
+- **Placa de Circuito Impresso (`Projeto_PCI/`):** protótipo desenvolvido no KiCad para concentrar os soquetes da placa Heltec V3, alimentação externa e conectores de sensores e atuadores, acompanhado do mapa de pinos (`Mapa_Pinos_Heltec_PCI_IOT.pdf`).
 
 ---
 
@@ -70,8 +87,9 @@ projeto-final-iot/
 │   └── examples/          # Códigos de teste individuais (DHT11, YL-83, LM35, motor, LoRa, OTA)
 ├── flows/                 # Fluxos do Node-RED e dashboard (v1, v1_1, v2)
 ├── database/              # Schema SQL da tabela telemetria (PostgreSQL)
-├── Projeto_PCI/           # Esquemático, layout KiCad e imagem da PCI
-└── Arquivos Esteira/      # Modelos 3D (.blend e .stl) da esteira e encapsulamento
+├── Projeto_PCI/           # Esquemático, layout KiCad, imagem da PCI e mapa de pinos
+├── Arquivos Esteira/      # Modelos 3D (.blend e .stl) da esteira e encapsulamento
+└── Slides/                # Apresentação do projeto
 ```
 
 ---

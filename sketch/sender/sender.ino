@@ -26,17 +26,17 @@ char txPacket[BUFFER_SIZE];
 volatile bool loraIdle = true;
 static RadioEvents_t radioEvents;
 
-// ---------------- Pinos (Heltec WiFi LoRa 32 V3 — conforme PCI_IOT) ----------------
+// ---------------- Pinos (Heltec WiFi LoRa 32 V3 — conforme Mapa_Pinos_Heltec_PCI_IOT.pdf) ----------------
 #define PRG_BUTTON_PIN    0    // Botão PRG da placa Heltec
-#define MOISTURE_PIN      1    // J8 pino 3  -> J1 pino 18 (GPIO 1  - AO do YL-83)
-#define MOTOR_IN2_PIN     2    // J10 pino 6 -> J1 pino 17 (GPIO 2  - IN2 do L298N)
-#define MOTOR_IN1_PIN     3    // J10 pino 5 -> J1 pino 16 (GPIO 3  - IN1 do L298N)
-#define IR_SENSOR_PIN     4    // J7 pino 3  -> J1 pino 15 (GPIO 4  - OUT do IR-08H)
-#define SERVO_PIN         6    // J6 pino 3  -> J1 pino 13 (GPIO 6  - sinal do MG996R)
-#define DHT_PIN           7    // J11 pino 2 -> J1 pino 12 (GPIO 7  - DATA do DHT11)
-#define MOTOR_ENA_PIN     19   // J10 pino 4 -> J2 pino 18 (GPIO 19 - ENA PWM do L298N)
-#define ENCODER_C1        47   // J9 pino 3  -> J2 pino 13 (GPIO 47 - Encoder A)
-#define ENCODER_C2        48   // J9 pino 4  -> J2 pino 14 (GPIO 48 - Encoder B)
+#define DHT_PIN           1    // J11.2 -> J1.12 (GPIO 1  - DATA do DHT11, pull-up R7 10k)
+#define SERVO_PIN         2    // J6.3  -> J1.13 (GPIO 2  - sinal PWM do MG996R)
+#define IR_SENSOR_PIN     4    // J7.3  -> J1.15 (GPIO 4  - saída digital DO do IR-08H)
+#define MOTOR_IN1_PIN     5    // J10.5 -> J1.16 (GPIO 5  - IN1 do L298N)
+#define MOTOR_IN2_PIN     6    // J10.6 -> J1.17 (GPIO 6  - IN2 do L298N)
+#define MOISTURE_PIN      7    // J8.3  -> J1.18 (GPIO 7  - ADC / AO do YL-83)
+#define MOTOR_ENA_PIN     19   // J10.4 -> J2.18 (GPIO 19 - ENA PWM do L298N)
+#define ENCODER_C1        47   // J9.3  -> J2.13 (GPIO 47 - Encoder canal A)
+#define ENCODER_C2        48   // J9.4  -> J2.14 (GPIO 48 - Encoder canal B)
 
 #define DHTTYPE           DHT11
 
